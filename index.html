@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+JP:wght@700&display=swap" />
   <title>領域展開：無量空処 (Unlimited Void)</title>
-  <meta name="claude:search" content="An interactive full-screen visual effect: click or press Space to trigger a domain-expansion sequence with a shrinking magic circle, speed lines, screen shake, exploding kanji, a flash, an expanding black sphere ringed with lightning and vertical Japanese cut-in text. Glowing kanji stream toward the viewer around a black-hole core showing 竹, and a bamboo grove of light rises every five seconds. Drag to bend the space, hold to surge, with optional synthesized sound." />
+  <meta name="claude:search" content="An interactive full-screen visual effect: click or press Space to trigger a domain-expansion sequence with speed lines, screen shake, exploding kanji, a flash, an expanding black sphere ringed with lightning and vertical Japanese cut-in text. Glowing kanji stream toward the viewer around a black-hole core showing 竹, and a bamboo grove of light rises every five seconds. Drag to bend the space, hold to surge, with optional synthesized sound." />
   <style>
     * {
       box-sizing: border-box;
@@ -1073,78 +1073,6 @@
         ctx.restore();
       }
 
-      // 回転しながら収縮する呪印陣（目盛りリング＋六芒星＋「無量空処」の環）
-      function drawSigilCircle(cx, cy, r, intensity, now, spin) {
-        if (intensity <= 0.01 || r < 10) return;
-        ctx.save();
-        ctx.translate(cx, cy);
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.globalAlpha = Math.min(1, intensity);
-        ctx.shadowColor = 'rgba(0, 240, 255, 0.9)';
-        ctx.shadowBlur = 12;
-        const rot = now * 0.0006 * (1 + spin * 6);
-
-        ctx.strokeStyle = 'rgba(160, 240, 255, 0.85)';
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        ctx.arc(0, 0, r, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(0, 0, r * 0.82, 0, Math.PI * 2);
-        ctx.stroke();
-
-        // 外向きの目盛り
-        ctx.save();
-        ctx.rotate(rot);
-        ctx.lineWidth = 1.2;
-        for (let i = 0; i < 72; i++) {
-          const a = (i / 72) * Math.PI * 2;
-          const l = i % 6 === 0 ? r * 0.12 : r * 0.05;
-          ctx.beginPath();
-          ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
-          ctx.lineTo(Math.cos(a) * (r + l), Math.sin(a) * (r + l));
-          ctx.stroke();
-        }
-        ctx.restore();
-
-        // 逆回転する六芒星
-        ctx.save();
-        ctx.rotate(-rot * 1.6);
-        ctx.strokeStyle = 'rgba(129, 140, 248, 0.9)';
-        ctx.lineWidth = 1.4;
-        for (let t = 0; t < 2; t++) {
-          ctx.beginPath();
-          for (let k = 0; k < 3; k++) {
-            const a = t * Math.PI / 3 + k * Math.PI * 2 / 3 - Math.PI / 2;
-            const x = Math.cos(a) * r * 0.8;
-            const y = Math.sin(a) * r * 0.8;
-            if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-          }
-          ctx.closePath();
-          ctx.stroke();
-        }
-        ctx.restore();
-
-        // リング帯に沿って回る文字
-        const glyphs = '無量空処無量空処無量空処';
-        const fs = Math.max(12, Math.round(r * 0.1));
-        ctx.save();
-        ctx.rotate(rot * 0.7);
-        ctx.font = `700 ${fs}px ${SEQ_FONT}`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillStyle = 'rgba(230, 250, 255, 0.95)';
-        for (let i = 0; i < glyphs.length; i++) {
-          ctx.save();
-          ctx.rotate((i / glyphs.length) * Math.PI * 2);
-          ctx.fillText(glyphs[i], 0, -r * 0.91);
-          ctx.restore();
-        }
-        ctx.restore();
-
-        ctx.restore();
-      }
-
       // 黒球の背後から放射される光芒
       function drawBurstRays(cx, cy, intensity, now, innerR) {
         if (intensity <= 0.01) return;
@@ -1529,7 +1457,7 @@
         ctx.fillStyle = '#020308';
         ctx.fillRect(0, 0, width, height);
 
-        // Step 0: 呪力チャージ（集中線＋流入する光条＋収縮する呪印陣）
+        // Step 0: 呪力チャージ（集中線＋流入する光条）
         const minDim = Math.min(width, height);
         if (elapsed < 0.9) {
           if (!seqFlags.chargePlayed) {
@@ -1539,7 +1467,6 @@
           const chargeT = Math.min(1, elapsed / 0.72);
           const chargeFade = elapsed > 0.72 ? Math.max(0, 1 - (elapsed - 0.72) / 0.18) : 1;
           if (elapsed < 0.7) spawnInflowStreaks(Math.round(2 + chargeT * 7));
-          drawSigilCircle(cx, cy, minDim * (0.46 - chargeT * 0.24), chargeT * chargeFade, now, chargeT);
           drawSpeedLines(cx, cy, Math.pow(chargeT, 1.4) * chargeFade);
         }
         updateAndDrawInflowStreaks(cx, cy, dt);

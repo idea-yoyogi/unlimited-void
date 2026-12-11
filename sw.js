@@ -1,5 +1,5 @@
 // 無量空処 PWA サービスワーカー：アプリ本体はキャッシュ優先、フォントは取得時にキャッシュ
-const CACHE = 'unlimited-void-v1';
+const CACHE = 'unlimited-void-v2';
 const APP_SHELL = [
   './',
   './index.html',
