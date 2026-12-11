@@ -1,5 +1,5 @@
 // 無量空処 PWA サービスワーカー：アプリ本体はキャッシュ優先、フォントは取得時にキャッシュ
-const CACHE = 'unlimited-void-v2';
+const CACHE = 'unlimited-void-v3';
 const APP_SHELL = [
   './',
   './index.html',
@@ -49,7 +49,7 @@ self.addEventListener('fetch', (event) => {
   // ページ本体：ネットワーク優先（更新を反映）、オフライン時はキャッシュ
   if (req.mode === 'navigate') {
     event.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-cache' })
         .then((res) => {
           const copy = res.clone();
           caches.open(CACHE).then((c) => c.put('./index.html', copy));

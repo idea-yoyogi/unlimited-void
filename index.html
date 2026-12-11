@@ -2074,7 +2074,16 @@
 
         // オフライン動作とホーム画面インストール用のサービスワーカー
         if ('serviceWorker' in navigator && location.protocol === 'https:') {
-          navigator.serviceWorker.register('sw.js').catch(() => {});
+          navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
+            .then((reg) => reg.update())
+            .catch(() => {});
+          // 新しい版が有効になったら、待機画面のときだけ自動で読み直す
+          let reloaded = false;
+          navigator.serviceWorker.addEventListener('controllerchange', () => {
+            if (reloaded || currentState !== STATE.STANDBY) return;
+            reloaded = true;
+            location.reload();
+          });
         }
       };
     })();
