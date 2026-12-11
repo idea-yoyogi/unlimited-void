@@ -1,0 +1,2156 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#020308" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+JP:wght@700&display=swap" />
+  <title>領域展開：無量空処 (Unlimited Void)</title>
+  <meta name="claude:search" content="An interactive full-screen visual effect: click or press Space to trigger a domain-expansion sequence with a shrinking magic circle, speed lines, screen shake, exploding kanji, a flash, an expanding black sphere ringed with lightning and vertical Japanese cut-in text. Glowing kanji stream toward the viewer around a black-hole core showing 竹, and a bamboo grove of light rises every five seconds. Drag to bend the space, hold to surge, with optional synthesized sound." />
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+      -webkit-touch-callout: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      overscroll-behavior: none;
+      touch-action: none;
+      background-color: #020308;
+      color: #f0f9ff;
+      font-family: "Yu Mincho", "Hiragino Mincho ProN", "MS PMincho", "Noto Serif JP", serif;
+    }
+
+    /* メイン描画キャンバス */
+    #void-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      z-index: 1;
+      touch-action: none;
+    }
+
+    /* 周辺減光ビネット */
+    #vignette {
+      position: fixed;
+      inset: 0;
+      z-index: 2;
+      pointer-events: none;
+      background: radial-gradient(circle at 50% 50%, rgba(2, 3, 8, 0) 48%, rgba(1, 2, 6, 0.72) 100%);
+    }
+
+    /* 空間反転フラッシュ用オーバーレイ */
+    #invert-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 8;
+      pointer-events: none;
+      background: #ffffff;
+      mix-blend-mode: difference;
+      opacity: 0;
+      transition: opacity 0.05s linear;
+    }
+
+    /* カットイン文字レイヤー */
+    #cutin-layer {
+      position: fixed;
+      inset: 0;
+      z-index: 10;
+      pointer-events: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .cutin-text {
+      position: absolute;
+      writing-mode: vertical-rl;
+      text-orientation: upright;
+      font-weight: 700;
+      letter-spacing: 0.28em;
+      color: #ffffff;
+      opacity: 0;
+      will-change: transform, opacity, filter;
+    }
+
+    .cutin-text.domain {
+      font-size: clamp(2.8rem, 8.5vw, 6.2rem);
+      text-shadow:
+        0 0 18px rgba(0, 240, 255, 0.95),
+        0 0 42px rgba(59, 130, 246, 0.85),
+        -3px 0 0 rgba(0, 240, 255, 0.7),
+        3px 0 0 rgba(79, 70, 229, 0.7);
+    }
+
+    .cutin-text.void {
+      font-size: clamp(3.2rem, 9.5vw, 7rem);
+      text-shadow:
+        0 0 22px rgba(255, 255, 255, 0.98),
+        0 0 48px rgba(0, 240, 255, 0.95),
+        0 0 85px rgba(79, 70, 229, 0.85),
+        -4px 0 0 rgba(0, 240, 255, 0.8),
+        4px 0 0 rgba(244, 63, 94, 0.55);
+    }
+
+    /* 0.2秒領域展開の残像フラッシュ表示バッジ */
+    #flash-badge {
+      position: fixed;
+      top: max(1.4rem, env(safe-area-inset-top));
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 12;
+      font-size: 0.88rem;
+      letter-spacing: 0.3em;
+      color: rgba(224, 248, 255, 0.96);
+      text-shadow: 0 0 16px rgba(0, 240, 255, 0.95);
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.3s ease;
+    }
+
+    /* 発動待機UI */
+    #standby-ui {
+      position: fixed;
+      inset: 0;
+      z-index: 15;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1.5rem;
+      transition: opacity 0.45s ease, visibility 0.45s ease;
+    }
+
+    #standby-ui.hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    .trigger-card {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.95rem;
+      padding: 2.2rem 2.8rem;
+      border-radius: 1.5rem;
+      background: rgba(5, 10, 24, 0.58);
+      border: 1px solid rgba(0, 240, 255, 0.32);
+      box-shadow:
+        0 0 40px rgba(0, 240, 255, 0.14),
+        inset 0 0 24px rgba(59, 130, 246, 0.12);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      color: #f0f9ff;
+      cursor: pointer;
+      transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.28s ease, box-shadow 0.28s ease;
+    }
+
+    .trigger-card:hover {
+      transform: translateY(-3px) scale(1.02);
+      border-color: rgba(0, 240, 255, 0.72);
+      box-shadow:
+        0 0 55px rgba(0, 240, 255, 0.32),
+        inset 0 0 30px rgba(59, 130, 246, 0.22);
+    }
+
+    .trigger-card:active {
+      transform: scale(0.98);
+    }
+
+    .mudra-emblem {
+      width: 5.5rem;
+      height: 5.5rem;
+      filter: drop-shadow(0 0 14px rgba(0, 240, 255, 0.55));
+    }
+
+    .trigger-title {
+      font-size: clamp(1.35rem, 3.8vw, 1.85rem);
+      font-weight: 700;
+      letter-spacing: 0.24em;
+      text-shadow: 0 0 16px rgba(0, 240, 255, 0.65);
+    }
+
+    .trigger-sub {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 0.76rem;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: rgba(186, 230, 253, 0.72);
+    }
+
+    .trigger-hint {
+      margin-top: 0.35rem;
+      font-size: 0.78rem;
+      letter-spacing: 0.14em;
+      color: rgba(125, 211, 252, 0.85);
+      padding: 0.35rem 0.95rem;
+      border-radius: 9999px;
+      background: rgba(0, 240, 255, 0.08);
+      border: 1px solid rgba(0, 240, 255, 0.22);
+    }
+
+    /* 下部コントロールバー */
+    #control-bar {
+      position: fixed;
+      bottom: max(1.25rem, env(safe-area-inset-bottom));
+      left: 50%;
+      transform: translate(-50%, 16px);
+      z-index: 20;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 0.55rem;
+      width: max-content;
+      max-width: calc(100vw - 1.5rem);
+      padding: 0.5rem 0.65rem;
+      border-radius: 9999px;
+      background: rgba(5, 11, 26, 0.62);
+      border: 1px solid rgba(125, 211, 252, 0.26);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      box-shadow: 0 10px 32px rgba(0, 0, 0, 0.55);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.4s ease, transform 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    #control-bar.visible {
+      opacity: 1;
+      pointer-events: auto;
+      transform: translate(-50%, 0);
+    }
+
+    #control-bar.hud-hidden {
+      opacity: 0 !important;
+      pointer-events: none !important;
+      transform: translate(-50%, 16px) !important;
+    }
+
+    .ctrl-btn {
+      padding: 0.55rem 1.05rem;
+      border-radius: 9999px;
+      border: 1px solid rgba(148, 197, 255, 0.24);
+      background: rgba(15, 28, 60, 0.45);
+      color: #e0f2fe;
+      font-family: "Yu Mincho", "Hiragino Mincho ProN", "MS PMincho", "Noto Serif JP", serif;
+      font-size: 0.82rem;
+      letter-spacing: 0.08em;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.2s ease, border-color 0.2s ease, transform 0.15s ease, box-shadow 0.2s ease;
+    }
+
+    .ctrl-btn:hover {
+      background: rgba(0, 240, 255, 0.16);
+      border-color: rgba(0, 240, 255, 0.65);
+      box-shadow: 0 0 16px rgba(0, 240, 255, 0.28);
+    }
+
+    .ctrl-btn:active {
+      transform: scale(0.96);
+    }
+
+    .ctrl-btn.accent {
+      background: rgba(0, 240, 255, 0.18);
+      border-color: rgba(0, 240, 255, 0.52);
+      color: #ffffff;
+    }
+
+    /* HUD非表示時の小さな復帰ボタン（画面右上） */
+    #btn-restore-hud {
+      position: fixed;
+      top: max(1.1rem, env(safe-area-inset-top));
+      right: max(1.1rem, env(safe-area-inset-right));
+      z-index: 25;
+      padding: 0.48rem 0.95rem;
+      border-radius: 9999px;
+      background: rgba(8, 15, 34, 0.58);
+      border: 1px solid rgba(135, 220, 255, 0.35);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      color: rgba(224, 245, 255, 0.92);
+      font-family: "Yu Mincho", "Hiragino Mincho ProN", "MS PMincho", "Noto Serif JP", serif;
+      font-size: 0.78rem;
+      letter-spacing: 0.1em;
+      cursor: pointer;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.35s ease, transform 0.2s ease, border-color 0.2s ease;
+    }
+
+    #btn-restore-hud.visible {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    /* タッチ端末：押しやすいボタンサイズ */
+    @media (pointer: coarse) {
+      .ctrl-btn {
+        min-height: 44px;
+        padding: 0.65rem 1.05rem;
+        font-size: 0.86rem;
+      }
+      #btn-restore-hud {
+        min-height: 40px;
+      }
+    }
+
+    #btn-restore-hud:hover {
+      border-color: rgba(160, 235, 255, 0.78);
+      transform: scale(1.04);
+    }
+  </style>
+</head>
+<body>
+  <!-- メイン描画キャンバス -->
+  <canvas id="void-canvas"></canvas>
+
+  <!-- 周辺減光ビネット -->
+  <div id="vignette"></div>
+
+  <!-- 色反転フラッシュ用オーバーレイ -->
+  <div id="invert-overlay"></div>
+
+  <!-- カットイン文字レイヤー -->
+  <div id="cutin-layer">
+    <div id="cutin-domain" class="cutin-text domain">領域展開</div>
+    <div id="cutin-void" class="cutin-text void">無量空処</div>
+  </div>
+
+  <!-- 0.2秒領域展開バッジ -->
+  <div id="flash-badge">領域展開：0.2秒</div>
+
+  <!-- HUD非表示時の復帰ボタン（HキーまたはクリックでUI再表示） -->
+  <button id="btn-restore-hud" type="button" aria-label="UIを再表示">UI表示 (H)</button>
+
+  <!-- 発動待機UI -->
+  <div id="standby-ui">
+    <button id="btn-activate" class="trigger-card" type="button" aria-label="領域展開：無量空処を発動">
+      <!-- 帝釈天印（交差する二指と呪力の輪）を表す幾何学SVG -->
+      <svg class="mudra-emblem" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="cyanGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#ffffff" />
+            <stop offset="50%" stop-color="#00f0ff" />
+            <stop offset="100%" stop-color="#4f46e5" />
+          </linearGradient>
+        </defs>
+        <circle cx="50" cy="50" r="44" stroke="url(#cyanGrad)" stroke-width="1.2" stroke-dasharray="4 3" opacity="0.78" />
+        <circle cx="50" cy="50" r="35" stroke="#3b82f6" stroke-width="0.9" opacity="0.52" />
+        <path d="M44 82 L44 22 C44 16 52 16 52 22 L52 82" stroke="url(#cyanGrad)" stroke-width="2.4" stroke-linecap="round" />
+        <path d="M56 80 L40 28 C38 22 45 19 48 25 L62 76" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" opacity="0.92" />
+        <circle cx="46" cy="34" r="3" fill="#ffffff" />
+        <path d="M32 34 L60 34 M46 20 L46 48" stroke="#00f0ff" stroke-width="1.1" opacity="0.88" />
+      </svg>
+
+      <div class="trigger-title">領域展開</div>
+      <div class="trigger-sub">Unlimited Void — 無量空処</div>
+      <div class="trigger-hint" id="trigger-hint">クリック / タップ または [Space] で発動</div>
+    </button>
+  </div>
+
+  <!-- 下部コントロールバー -->
+  <nav id="control-bar" aria-label="領域コントロール">
+    <button id="btn-replay" class="ctrl-btn accent" type="button">もう一度展開</button>
+    <button id="btn-02sec" class="ctrl-btn" type="button">0.2秒の領域展開</button>
+    <button id="btn-sound" class="ctrl-btn" type="button">音響: OFF</button>
+    <button id="btn-hide-ui" class="ctrl-btn" type="button">UI隠す</button>
+  </nav>
+
+  <script>
+    /**
+     * ==========================================================================
+     * 領域展開「無量空処」インタラクティブ・ビジュアル＆サウンドエンジン
+     * 情報奔流：JIS X 0208標準の「けん」漢字プール＋中心球体「竹」コア描画
+     * ==========================================================================
+     */
+    (() => {
+      'use strict';
+
+      // --- DOM要素の取得 ---
+      const canvas = document.getElementById('void-canvas');
+      const ctx = canvas.getContext('2d', { alpha: false });
+      const standbyUI = document.getElementById('standby-ui');
+      const btnActivate = document.getElementById('btn-activate');
+      const controlBar = document.getElementById('control-bar');
+      const btnReplay = document.getElementById('btn-replay');
+      const btn02Sec = document.getElementById('btn-02sec');
+      const btnSound = document.getElementById('btn-sound');
+      const btnHideUI = document.getElementById('btn-hide-ui');
+      const btnRestoreHud = document.getElementById('btn-restore-hud');
+      const invertOverlay = document.getElementById('invert-overlay');
+      const cutinDomain = document.getElementById('cutin-domain');
+      const cutinVoid = document.getElementById('cutin-void');
+      const flashBadge = document.getElementById('flash-badge');
+      const triggerHint = document.getElementById('trigger-hint');
+
+      // --- Android / タッチ端末向け設定 ---
+      const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches;
+      const IS_STANDALONE = window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
+      // スマホは描画解像度を抑えてフレームレートを優先
+      const MAX_DPR = IS_TOUCH ? 1.5 : 2;
+
+      if (IS_TOUCH && triggerHint) {
+        triggerHint.textContent = 'タップで発動';
+      }
+
+      // 長押し時のコンテキストメニューを抑止（長押しサージ用）
+      window.addEventListener('contextmenu', (e) => e.preventDefault());
+
+      // 端末の振動（Android Chrome のみ有効・非対応端末では無視）
+      function vibrate(pattern) {
+        try {
+          if (navigator.vibrate) navigator.vibrate(pattern);
+        } catch (e) {
+          // 無視
+        }
+      }
+
+      // ブラウザで開いたときはタップで全画面化（インストール版は最初から全画面）
+      function enterFullscreen() {
+        if (!IS_TOUCH || IS_STANDALONE || document.fullscreenElement) return;
+        try {
+          const el = document.documentElement;
+          const req = el.requestFullscreen || el.webkitRequestFullscreen;
+          if (req) {
+            const p = req.call(el, { navigationUI: 'hide' });
+            if (p && p.catch) p.catch(() => {});
+          }
+        } catch (e) {
+          // 全画面が拒否されても続行
+        }
+      }
+
+      // 演出中に画面が消灯しないようにする
+      let wakeLock = null;
+      async function keepScreenOn() {
+        try {
+          if ('wakeLock' in navigator && !wakeLock) {
+            wakeLock = await navigator.wakeLock.request('screen');
+            wakeLock.addEventListener('release', () => { wakeLock = null; });
+          }
+        } catch (e) {
+          wakeLock = null;
+        }
+      }
+
+      // --- 検証済みJIS X 0208標準「けん」漢字プール（文字化けゼロ） ---
+      const KEN_KANJI_LIST = [
+        '剣', '拳', '賢', '健', '研', '建', '見', '件', '県', '券',
+        '圏', '堅', '嫌', '憲', '懸', '検', '権', '犬', '献', '絹',
+        '肩', '謙', '軒', '遣', '険', '顕', '験', '兼', '乾', '喧',
+        '繭', '鍵', '間', '巻', '絢', '眷', '倦', '捲', '牽', '狷',
+        '虔', '譴', '蹇', '鹸', '鎌', '倹', '暄', '黔', '劔', '劍',
+        '權', '獻', '顯', '驗', '險', '縣', '檢', '硏', '儉', '圈',
+        '蠲'
+      ];
+
+      function getRandomKenKanji() {
+        return KEN_KANJI_LIST[(Math.random() * KEN_KANJI_LIST.length) | 0];
+      }
+
+      // --- 状態管理 ---
+      const STATE = {
+        STANDBY: 'STANDBY',
+        SEQUENCE: 'SEQUENCE',
+        FLASH_02: 'FLASH_02',
+        VOID_ACTIVE: 'VOID_ACTIVE'
+      };
+
+      let currentState = STATE.STANDBY;
+      let stateStartTime = 0;
+      let lastFrameTime = performance.now();
+      let width = window.innerWidth;
+      let height = window.innerHeight;
+      let dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+      let hudHidden = false;
+      let badgeTimer = null;
+
+      // シークエンス発火フラグ
+      const seqFlags = {
+        chargePlayed: false,
+        sixEyesPlayed: false,
+        blackSpherePlayed: false,
+        domainCutinDone: false,
+        voidCutinDone: false
+      };
+
+      // ポインター・重力レンズ＆情報過多サージ状態
+      const pointer = {
+        x: 0.5,
+        y: 0.5,
+        targetX: 0.5,
+        targetY: 0.5,
+        isPressed: false,
+        surge: 0
+      };
+
+      // --- パーティクル配列 ---
+      let standbyParticles = [];
+      let nebulaRays = [];
+      let kenOrbitParticles = [];
+      let kenStreamParticles = [];
+      let shockwaves = [];
+
+      // 通常シークエンス専用の派手演出（流入光条・漢字破片・白閃光・画面振動）
+      const seqFx = {
+        streaks: [],
+        debris: [],
+        flashes: [],
+        shakes: []
+      };
+
+      // --- 5秒に1回の「竹 → 林（竹林）」顕現演出ステート ---
+      const bambooGrove = {
+        interval: 5.0,       // 5秒ごとに発動
+        duration: 2.2,       // 1回の顕現時間（秒）
+        nextTriggerAt: 0,
+        activeStartAt: -10,
+        intensity: 0,
+        stalks: [],
+        leaves: []
+      };
+
+      // ========================================================================
+      // Web Audio API シンセサイザー音響エンジン（外部音声URL不使用・例外安全）
+      // ========================================================================
+      const audio = {
+        enabled: false,
+        ctx: null,
+        masterGain: null,
+        ambientNodes: null,
+
+        ensureContext() {
+          try {
+            if (!this.ctx) {
+              const AudioCtx = window.AudioContext || window.webkitAudioContext;
+              if (!AudioCtx) return false;
+              this.ctx = new AudioCtx();
+              this.masterGain = this.ctx.createGain();
+              this.masterGain.gain.value = 0.34;
+              this.masterGain.connect(this.ctx.destination);
+            }
+            if (this.ctx.state === 'suspended') {
+              this.ctx.resume();
+            }
+            return true;
+          } catch (e) {
+            return false;
+          }
+        },
+
+        toggle() {
+          this.enabled = !this.enabled;
+          btnSound.textContent = this.enabled ? '音響: ON' : '音響: OFF';
+          if (this.enabled) {
+            if (this.ensureContext() && currentState === STATE.VOID_ACTIVE) {
+              this.startVoidAmbient();
+            }
+          } else {
+            this.stopVoidAmbient();
+          }
+        },
+
+        playSixEyesFlare() {
+          if (!this.enabled || !this.ensureContext()) return;
+          try {
+            const now = this.ctx.currentTime;
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(1180, now);
+            osc.frequency.exponentialRampToValueAtTime(2460, now + 0.32);
+
+            gain.gain.setValueAtTime(0.001, now);
+            gain.gain.linearRampToValueAtTime(0.18, now + 0.04);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.65);
+
+            osc.connect(gain);
+            gain.connect(this.masterGain);
+            osc.start(now);
+            osc.stop(now + 0.68);
+          } catch (e) {
+            // 再生失敗時は安全に無視
+          }
+        },
+
+        // 呪力チャージの上昇音（フィルターが開いていくノコギリ波）
+        playChargeRiser() {
+          if (!this.enabled || !this.ensureContext()) return;
+          try {
+            const now = this.ctx.currentTime;
+            const osc = this.ctx.createOscillator();
+            const filter = this.ctx.createBiquadFilter();
+            const gain = this.ctx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(70, now);
+            osc.frequency.exponentialRampToValueAtTime(520, now + 0.72);
+            filter.type = 'lowpass';
+            filter.frequency.setValueAtTime(300, now);
+            filter.frequency.exponentialRampToValueAtTime(4200, now + 0.72);
+            gain.gain.setValueAtTime(0.001, now);
+            gain.gain.exponentialRampToValueAtTime(0.2, now + 0.68);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.8);
+            osc.connect(filter);
+            filter.connect(gain);
+            gain.connect(this.masterGain);
+            osc.start(now);
+            osc.stop(now + 0.82);
+          } catch (e) {
+            // 再生失敗時は安全に無視
+          }
+        },
+
+        // 爆発的な炸裂ノイズ
+        playNoiseBurst(dur = 0.9, peak = 0.5) {
+          if (!this.enabled || !this.ensureContext()) return;
+          try {
+            const now = this.ctx.currentTime;
+            const len = Math.floor(this.ctx.sampleRate * dur);
+            const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+            const data = buf.getChannelData(0);
+            for (let i = 0; i < len; i++) {
+              data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.2);
+            }
+            const src = this.ctx.createBufferSource();
+            src.buffer = buf;
+            const filter = this.ctx.createBiquadFilter();
+            filter.type = 'lowpass';
+            filter.frequency.setValueAtTime(6000, now);
+            filter.frequency.exponentialRampToValueAtTime(400, now + dur);
+            const gain = this.ctx.createGain();
+            gain.gain.setValueAtTime(peak, now);
+            src.connect(filter);
+            filter.connect(gain);
+            gain.connect(this.masterGain);
+            src.start(now);
+          } catch (e) {
+            // 再生失敗時は安全に無視
+          }
+        },
+
+        playDomainExpansionBoom(isUltraFast = false) {
+          if (!this.enabled || !this.ensureContext()) return;
+          try {
+            const now = this.ctx.currentTime;
+            const dur = isUltraFast ? 0.55 : 1.45;
+
+            // サブベース衝撃音
+            const subOsc = this.ctx.createOscillator();
+            const subGain = this.ctx.createGain();
+            subOsc.type = 'sine';
+            subOsc.frequency.setValueAtTime(125, now);
+            subOsc.frequency.exponentialRampToValueAtTime(28, now + dur);
+
+            subGain.gain.setValueAtTime(0.001, now);
+            subGain.gain.linearRampToValueAtTime(0.65, now + 0.03);
+            subGain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+            subOsc.connect(subGain);
+            subGain.connect(this.masterGain);
+            subOsc.start(now);
+            subOsc.stop(now + dur + 0.05);
+
+            // 空間反転の結晶共鳴音
+            const shimmerOsc = this.ctx.createOscillator();
+            const shimmerGain = this.ctx.createGain();
+            shimmerOsc.type = 'triangle';
+            shimmerOsc.frequency.setValueAtTime(520, now);
+            shimmerOsc.frequency.exponentialRampToValueAtTime(1760, now + dur * 0.7);
+
+            shimmerGain.gain.setValueAtTime(0.001, now);
+            shimmerGain.gain.linearRampToValueAtTime(0.16, now + 0.05);
+            shimmerGain.gain.exponentialRampToValueAtTime(0.0001, now + dur * 0.85);
+
+            shimmerOsc.connect(shimmerGain);
+            shimmerGain.connect(this.masterGain);
+            shimmerOsc.start(now);
+            shimmerOsc.stop(now + dur);
+          } catch (e) {
+            // 再生失敗時は安全に無視
+          }
+        },
+
+        playBambooGroveChime() {
+          if (!this.enabled || !this.ensureContext()) return;
+          try {
+            const now = this.ctx.currentTime;
+            // 和風の律音階（D5, E5, A5, B5, D6）で竹林が立ち昇る澄んだ響きを合成
+            const freqs = [587.33, 659.25, 880.0, 987.77, 1174.66];
+            freqs.forEach((freq, idx) => {
+              const startTime = now + idx * 0.055;
+              const osc = this.ctx.createOscillator();
+              const gain = this.ctx.createGain();
+              osc.type = idx % 2 === 0 ? 'sine' : 'triangle';
+              osc.frequency.setValueAtTime(freq, startTime);
+
+              gain.gain.setValueAtTime(0.0001, startTime);
+              gain.gain.linearRampToValueAtTime(0.075 / (1 + idx * 0.18), startTime + 0.04);
+              gain.gain.exponentialRampToValueAtTime(0.0001, startTime + 1.35);
+
+              osc.connect(gain);
+              gain.connect(this.masterGain);
+              osc.start(startTime);
+              osc.stop(startTime + 1.4);
+            });
+          } catch (e) {
+            // 再生失敗時は安全に無視
+          }
+        },
+
+        startVoidAmbient() {
+          if (!this.enabled || !this.ensureContext()) return;
+          this.stopVoidAmbient();
+          try {
+            const now = this.ctx.currentTime;
+
+            // 重低音ドローン
+            const droneOsc = this.ctx.createOscillator();
+            const droneGain = this.ctx.createGain();
+            droneOsc.type = 'sine';
+            droneOsc.frequency.setValueAtTime(44, now);
+            droneGain.gain.setValueAtTime(0.001, now);
+            droneGain.gain.linearRampToValueAtTime(0.24, now + 0.8);
+
+            // 無限情報流入を表す高周波ハーモニクス
+            const highOsc = this.ctx.createOscillator();
+            const highGain = this.ctx.createGain();
+            highOsc.type = 'sine';
+            highOsc.frequency.setValueAtTime(880, now);
+            highGain.gain.setValueAtTime(0.001, now);
+            highGain.gain.linearRampToValueAtTime(0.045, now + 0.8);
+
+            droneOsc.connect(droneGain);
+            droneGain.connect(this.masterGain);
+            highOsc.connect(highGain);
+            highGain.connect(this.masterGain);
+
+            droneOsc.start(now);
+            highOsc.start(now);
+
+            this.ambientNodes = { droneOsc, droneGain, highOsc, highGain };
+          } catch (e) {
+            this.ambientNodes = null;
+          }
+        },
+
+        updateSurgeModulation(surge) {
+          if (!this.enabled || !this.ambientNodes || !this.ctx) return;
+          try {
+            const now = this.ctx.currentTime;
+            this.ambientNodes.droneOsc.frequency.setTargetAtTime(44 + surge * 26, now, 0.08);
+            this.ambientNodes.droneGain.gain.setTargetAtTime(0.24 + surge * 0.22, now, 0.08);
+            this.ambientNodes.highOsc.frequency.setTargetAtTime(880 + surge * 740, now, 0.08);
+            this.ambientNodes.highGain.gain.setTargetAtTime(0.045 + surge * 0.09, now, 0.08);
+          } catch (e) {
+            // 安全に無視
+          }
+        },
+
+        stopVoidAmbient() {
+          if (!this.ambientNodes) return;
+          try {
+            const { droneOsc, highOsc } = this.ambientNodes;
+            droneOsc.stop();
+            highOsc.stop();
+          } catch (e) {
+            // 既に停止済みの場合を無視
+          }
+          this.ambientNodes = null;
+        }
+      };
+
+      // ========================================================================
+      // キャンバスリサイズ＆パーティクル初期化
+      // ========================================================================
+      function resizeCanvas() {
+        width = window.innerWidth;
+        height = window.innerHeight;
+        dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+        canvas.width = Math.floor(width * dpr);
+        canvas.height = Math.floor(height * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      function createKenStreamParticle(randomDepth = true) {
+        return {
+          kanji: getRandomKenKanji(),
+          angle: Math.random() * Math.PI * 2,
+          radius: 0.08 + Math.random() * 1.15,
+          z: randomDepth ? Math.random() : (0.78 + Math.random() * 0.22),
+          speed: 0.42 + Math.random() * 0.78,
+          swirlSpeed: (Math.random() - 0.5) * 0.65,
+          rot: (Math.random() - 0.5) * 0.35,
+          rotSpeed: (Math.random() - 0.5) * 0.45,
+          size: 0.75 + Math.random() * 1.15,
+          hue: 188 + Math.random() * 52,
+          morphCooldown: 0.4 + Math.random() * 1.8
+        };
+      }
+
+      function initParticles() {
+        // 待機画面の呪力粒子
+        standbyParticles = Array.from({ length: 75 }, () => ({
+          x: Math.random() * width,
+          y: Math.random() * height,
+          vx: (Math.random() - 0.5) * 14,
+          vy: -8 - Math.random() * 18,
+          r: 1 + Math.random() * 2.2,
+          hue: 192 + Math.random() * 44,
+          phase: Math.random() * Math.PI * 2
+        }));
+
+        // ネビュラ放射光線
+        nebulaRays = Array.from({ length: 18 }, (_, i) => ({
+          angle: (i / 18) * Math.PI * 2 + Math.random() * 0.2,
+          width: 0.08 + Math.random() * 0.16,
+          speed: (Math.random() - 0.5) * 0.18,
+          hue: 195 + Math.random() * 45,
+          alpha: 0.05 + Math.random() * 0.08,
+          phase: Math.random() * Math.PI * 2
+        }));
+
+        // 降着円盤オービット上の「けん」漢字群（密度を半分に調整）
+        const orbitCount = width < 640 ? 17 : 26;
+        kenOrbitParticles = Array.from({ length: orbitCount }, (_, i) => ({
+          kanji: getRandomKenKanji(),
+          angle: (i / orbitCount) * Math.PI * 2 + Math.random() * 0.3,
+          orbitRadius: 0.16 + Math.random() * 0.32,
+          tilt: 0.36 + Math.random() * 0.44,
+          angularSpeed: (0.28 + Math.random() * 0.45) * (Math.random() < 0.75 ? 1 : -1),
+          baseSize: 16 + Math.random() * 14,
+          hue: 188 + Math.random() * 54,
+          blinkSpeed: 1.5 + Math.random() * 3.5,
+          blinkPhase: Math.random() * Math.PI * 2,
+          morphTimer: 0.6 + Math.random() * 2.4
+        }));
+
+        // 3D奥行きストリームの「けん」漢字群（密度を半分に調整）
+        const streamCount = width < 640 ? 48 : 75;
+        kenStreamParticles = Array.from({ length: streamCount }, () => createKenStreamParticle(true));
+
+        // 5秒に1回顕現する「竹林」の竹幹＆笹の葉パーティクル群
+        const stalkCount = width < 640 ? 16 : 26;
+        bambooGrove.stalks = Array.from({ length: stalkCount }, (_, i) => {
+          // 中央の特異点を避けつつ左右バランス良く奥行き配置
+          const norm = (i + 0.5) / stalkCount;
+          const spread = (norm - 0.5) * 2; // -1 〜 +1
+          const depth = 0.35 + Math.random() * 0.65; // 手前〜奥
+          return {
+            xRatio: spread * (0.94 + Math.random() * 0.08),
+            depth,
+            baseWidth: (3.5 + depth * 9.5),
+            swayPhase: Math.random() * Math.PI * 2,
+            swaySpeed: 1.4 + Math.random() * 1.4,
+            nodeSpacing: 52 + depth * 48,
+            nodeOffset: Math.random() * 60,
+            hue: 158 + Math.random() * 34, // 蒼翠〜エメラルドシアン
+            hasKanjiMark: Math.random() < 0.72,
+            kanjiType: Math.random() < 0.45 ? '林' : '竹'
+          };
+        });
+
+        const leafCount = width < 640 ? 28 : 48;
+        bambooGrove.leaves = Array.from({ length: leafCount }, () => ({
+          x: Math.random(),
+          y: Math.random(),
+          vx: (Math.random() - 0.5) * 36,
+          vy: 24 + Math.random() * 48,
+          angle: Math.random() * Math.PI * 2,
+          spin: (Math.random() - 0.5) * 3.2,
+          size: 7 + Math.random() * 9,
+          hue: 155 + Math.random() * 38
+        }));
+      }
+
+      // ========================================================================
+      // 描画ヘルパー群
+      // ========================================================================
+      // カットイン縦書き文字（「領域展開」「無量空処」）のアニメーション制御
+      function triggerCutinElement(el, holdMs = 550, fadeMs = 350) {
+        if (!el) return;
+        if (el._cutinHoldTimer) clearTimeout(el._cutinHoldTimer);
+        if (el._cutinFadeTimer) clearTimeout(el._cutinFadeTimer);
+
+        el.style.transition = 'none';
+        el.style.opacity = '1';
+        el.style.transform = 'scale(1.16)';
+        el.style.filter = 'blur(0px)';
+        void el.offsetWidth;
+
+        el.style.transition = 'transform 0.18s cubic-bezier(0.16, 1, 0.3, 1)';
+        el.style.transform = 'scale(1)';
+
+        el._cutinHoldTimer = setTimeout(() => {
+          el.style.transition = `opacity ${fadeMs}ms ease, transform ${fadeMs}ms ease, filter ${fadeMs}ms ease`;
+          el.style.opacity = '0';
+          el.style.transform = 'scale(0.95)';
+          el.style.filter = 'blur(6px)';
+        }, holdMs);
+      }
+
+      // 空間衝撃波リングの生成
+      function spawnShockwave(color, speed = 1.5, lineWidth = 4) {
+        shockwaves.push({
+          radius: 12,
+          color,
+          speed,
+          lineWidth,
+          alpha: 1
+        });
+      }
+
+      // 空間衝撃波リングの更新・描画
+      function updateAndDrawShockwaves(cx, cy, dt) {
+        if (shockwaves.length === 0) return;
+        const maxSpan = Math.max(width, height) * 0.78;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = shockwaves.length - 1; i >= 0; i--) {
+          const sw = shockwaves[i];
+          sw.radius += maxSpan * sw.speed * dt;
+          sw.alpha -= dt * 1.35;
+
+          if (sw.alpha <= 0) {
+            shockwaves.splice(i, 1);
+            continue;
+          }
+
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, sw.alpha);
+          ctx.strokeStyle = sw.color;
+          ctx.shadowColor = sw.color;
+          ctx.shadowBlur = 18;
+          ctx.lineWidth = Math.max(1, sw.lineWidth * sw.alpha);
+          ctx.beginPath();
+          ctx.arc(cx, cy, sw.radius, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+        ctx.restore();
+      }
+
+      // 六眼（りくがん）の閃光フレア描画
+      function drawSixEyesFlare(cx, cy, intensity) {
+        if (intensity <= 0.01) return;
+        const spanX = width * (0.42 + intensity * 0.28);
+        const spanY = Math.min(width, height) * (0.14 + intensity * 0.08);
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+
+        // 蒼白の放射オーラ
+        const auraR = Math.min(width, height) * 0.34 * Math.min(1.4, intensity);
+        const auraGrad = ctx.createRadialGradient(cx, cy, 2, cx, cy, Math.max(10, auraR));
+        auraGrad.addColorStop(0, `rgba(255, 255, 255, ${Math.min(1, 0.95 * intensity)})`);
+        auraGrad.addColorStop(0.25, `rgba(0, 240, 255, ${Math.min(1, 0.75 * intensity)})`);
+        auraGrad.addColorStop(0.6, `rgba(59, 130, 246, ${Math.min(1, 0.28 * intensity)})`);
+        auraGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = auraGrad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, Math.max(10, auraR), 0, Math.PI * 2);
+        ctx.fill();
+
+        // 色収差を伴う水平アナモルフィック閃光
+        const drawBeam = (offsetX, color, beamWidth, beamHeight) => {
+          const grad = ctx.createLinearGradient(cx + offsetX - beamWidth, cy, cx + offsetX + beamWidth, cy);
+          grad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+          grad.addColorStop(0.35, color);
+          grad.addColorStop(0.5, `rgba(255, 255, 255, ${Math.min(1, 0.95 * intensity)})`);
+          grad.addColorStop(0.65, color);
+          grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          ctx.fillStyle = grad;
+          ctx.fillRect(cx + offsetX - beamWidth, cy - beamHeight * 0.5, beamWidth * 2, beamHeight);
+        };
+
+        drawBeam(-10 * intensity, `rgba(0, 240, 255, ${Math.min(1, 0.78 * intensity)})`, spanX, 4 + intensity * 4);
+        drawBeam(10 * intensity, `rgba(99, 102, 241, ${Math.min(1, 0.72 * intensity)})`, spanX, 4 + intensity * 4);
+        drawBeam(0, `rgba(224, 248, 255, ${Math.min(1, 0.92 * intensity)})`, spanX * 0.85, 2.5 + intensity * 2.5);
+
+        // 垂直の光芒クロス
+        const vGrad = ctx.createLinearGradient(cx, cy - spanY, cx, cy + spanY);
+        vGrad.addColorStop(0, 'rgba(0, 240, 255, 0)');
+        vGrad.addColorStop(0.5, `rgba(240, 252, 255, ${Math.min(1, 0.9 * intensity)})`);
+        vGrad.addColorStop(1, 'rgba(0, 240, 255, 0)');
+        ctx.fillStyle = vGrad;
+        ctx.fillRect(cx - 2, cy - spanY, 4, spanY * 2);
+
+        ctx.restore();
+      }
+
+      // ------------------------------------------------------------------
+      // 通常シークエンス用の派手演出ヘルパー
+      // ------------------------------------------------------------------
+      const SEQ_FONT = '"Yu Mincho", "Hiragino Mincho ProN", "MS PMincho", "Noto Serif JP", serif';
+
+      // 漫画的な集中線（中心へ収束する光の楔）
+      function drawSpeedLines(cx, cy, intensity) {
+        if (intensity <= 0.01) return;
+        const R = Math.hypot(width, height) * 0.6;
+        const inner = Math.min(width, height) * (0.42 - 0.22 * intensity);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const n = 96;
+        for (let i = 0; i < n; i++) {
+          if (Math.random() < 0.35) continue;
+          const a = (i / n) * Math.PI * 2 + Math.random() * 0.04;
+          const w = 0.004 + Math.random() * 0.012;
+          const r0 = inner + Math.random() * inner * 0.6;
+          const rgb = Math.random() < 0.5 ? '220, 250, 255' : '0, 240, 255';
+          ctx.fillStyle = `rgba(${rgb}, ${(0.25 + Math.random() * 0.45) * intensity})`;
+          ctx.beginPath();
+          ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+          ctx.lineTo(cx + Math.cos(a - w) * R, cy + Math.sin(a - w) * R);
+          ctx.lineTo(cx + Math.cos(a + w) * R, cy + Math.sin(a + w) * R);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // 画面外から中心へ吸い込まれる呪力の光条
+      function spawnInflowStreaks(count) {
+        const R = Math.hypot(width, height) * 0.55;
+        for (let i = 0; i < count; i++) {
+          seqFx.streaks.push({
+            a: Math.random() * Math.PI * 2,
+            r: R * (0.85 + Math.random() * 0.35),
+            v: 260 + Math.random() * 420,
+            len: 50 + Math.random() * 120,
+            hue: 185 + Math.random() * 60,
+            w: 1 + Math.random() * 2.2
+          });
+        }
+      }
+
+      function updateAndDrawInflowStreaks(cx, cy, dt) {
+        if (seqFx.streaks.length === 0) return;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.lineCap = 'round';
+        for (let i = seqFx.streaks.length - 1; i >= 0; i--) {
+          const s = seqFx.streaks[i];
+          s.v *= 1 + dt * 2.8;
+          s.r -= s.v * dt;
+          if (s.r < 6) {
+            seqFx.streaks.splice(i, 1);
+            continue;
+          }
+          const c = Math.cos(s.a);
+          const sn = Math.sin(s.a);
+          const x1 = cx + c * s.r;
+          const y1 = cy + sn * s.r;
+          const x2 = cx + c * (s.r + s.len);
+          const y2 = cy + sn * (s.r + s.len);
+          const g = ctx.createLinearGradient(x1, y1, x2, y2);
+          g.addColorStop(0, `hsla(${s.hue}, 100%, 92%, 0.95)`);
+          g.addColorStop(1, `hsla(${s.hue}, 100%, 60%, 0)`);
+          ctx.strokeStyle = g;
+          ctx.lineWidth = s.w;
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // 回転しながら収縮する呪印陣（目盛りリング＋六芒星＋「無量空処」の環）
+      function drawSigilCircle(cx, cy, r, intensity, now, spin) {
+        if (intensity <= 0.01 || r < 10) return;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = Math.min(1, intensity);
+        ctx.shadowColor = 'rgba(0, 240, 255, 0.9)';
+        ctx.shadowBlur = 12;
+        const rot = now * 0.0006 * (1 + spin * 6);
+
+        ctx.strokeStyle = 'rgba(160, 240, 255, 0.85)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.82, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // 外向きの目盛り
+        ctx.save();
+        ctx.rotate(rot);
+        ctx.lineWidth = 1.2;
+        for (let i = 0; i < 72; i++) {
+          const a = (i / 72) * Math.PI * 2;
+          const l = i % 6 === 0 ? r * 0.12 : r * 0.05;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+          ctx.lineTo(Math.cos(a) * (r + l), Math.sin(a) * (r + l));
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // 逆回転する六芒星
+        ctx.save();
+        ctx.rotate(-rot * 1.6);
+        ctx.strokeStyle = 'rgba(129, 140, 248, 0.9)';
+        ctx.lineWidth = 1.4;
+        for (let t = 0; t < 2; t++) {
+          ctx.beginPath();
+          for (let k = 0; k < 3; k++) {
+            const a = t * Math.PI / 3 + k * Math.PI * 2 / 3 - Math.PI / 2;
+            const x = Math.cos(a) * r * 0.8;
+            const y = Math.sin(a) * r * 0.8;
+            if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          }
+          ctx.closePath();
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // リング帯に沿って回る文字
+        const glyphs = '無量空処無量空処無量空処';
+        const fs = Math.max(12, Math.round(r * 0.1));
+        ctx.save();
+        ctx.rotate(rot * 0.7);
+        ctx.font = `700 ${fs}px ${SEQ_FONT}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = 'rgba(230, 250, 255, 0.95)';
+        for (let i = 0; i < glyphs.length; i++) {
+          ctx.save();
+          ctx.rotate((i / glyphs.length) * Math.PI * 2);
+          ctx.fillText(glyphs[i], 0, -r * 0.91);
+          ctx.restore();
+        }
+        ctx.restore();
+
+        ctx.restore();
+      }
+
+      // 黒球の背後から放射される光芒
+      function drawBurstRays(cx, cy, intensity, now, innerR) {
+        if (intensity <= 0.01) return;
+        const R = Math.hypot(width, height) * 0.75;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const n = 28;
+        const rot = now * 0.00035;
+        for (let i = 0; i < n; i++) {
+          const a = (i / n) * Math.PI * 2 + rot + Math.sin(i * 12.9898) * 0.08;
+          const w = 0.025 + (i % 3) * 0.018;
+          const g = ctx.createRadialGradient(cx, cy, Math.max(0, innerR * 0.6), cx, cy, R);
+          g.addColorStop(0, `rgba(255, 255, 255, ${0.55 * intensity})`);
+          g.addColorStop(0.35, `rgba(0, 240, 255, ${0.32 * intensity})`);
+          g.addColorStop(1, 'rgba(79, 70, 229, 0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.moveTo(cx, cy);
+          ctx.arc(cx, cy, R, a - w, a + w);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // 膨張する黒球の縁を走る稲妻
+      function drawRimLightning(cx, cy, r, intensity) {
+        if (intensity <= 0.02 || r < 20) return;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.strokeStyle = `rgba(210, 250, 255, ${0.9 * intensity})`;
+        ctx.shadowColor = 'rgba(0, 240, 255, 1)';
+        ctx.shadowBlur = 16;
+        ctx.lineJoin = 'round';
+        const jitter = Math.min(60, r * 0.12);
+        for (let b = 0; b < 9; b++) {
+          const a0 = Math.random() * Math.PI * 2;
+          const span = 0.25 + Math.random() * 0.45;
+          const segs = 10;
+          ctx.lineWidth = 1 + Math.random() * 2.2;
+          ctx.beginPath();
+          for (let k = 0; k <= segs; k++) {
+            const a = a0 + span * (k / segs);
+            const rr = r + 6 + (Math.random() - 0.5) * jitter;
+            const x = cx + Math.cos(a) * rr;
+            const y = cy + Math.sin(a) * rr;
+            if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // 中心から炸裂して飛び散る「けん」漢字の破片
+      function spawnKanjiDebris(cx, cy, count, power) {
+        for (let i = 0; i < count; i++) {
+          const a = Math.random() * Math.PI * 2;
+          const sp = (420 + Math.random() * 1100) * power;
+          seqFx.debris.push({
+            x: cx + Math.cos(a) * 20,
+            y: cy + Math.sin(a) * 20,
+            vx: Math.cos(a) * sp,
+            vy: Math.sin(a) * sp,
+            rot: Math.random() * Math.PI * 2,
+            vr: (Math.random() - 0.5) * 10,
+            size: 18 + Math.random() * 44,
+            life: 1,
+            decay: 0.7 + Math.random() * 0.6,
+            kanji: Math.random() < 0.15 ? '竹' : getRandomKenKanji(),
+            hue: 185 + Math.random() * 60
+          });
+        }
+      }
+
+      function updateAndDrawKanjiDebris(dt) {
+        if (seqFx.debris.length === 0) return;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const drag = Math.max(0, 1 - dt * 1.6);
+        for (let i = seqFx.debris.length - 1; i >= 0; i--) {
+          const d = seqFx.debris[i];
+          d.x += d.vx * dt;
+          d.y += d.vy * dt;
+          d.vx *= drag;
+          d.vy *= drag;
+          d.rot += d.vr * dt;
+          d.life -= d.decay * dt;
+          if (d.life <= 0) {
+            seqFx.debris.splice(i, 1);
+            continue;
+          }
+          const fs = Math.round(d.size * (0.7 + (1 - d.life) * 0.8));
+          ctx.save();
+          ctx.translate(d.x, d.y);
+          ctx.rotate(d.rot);
+          ctx.font = `700 ${fs}px ${SEQ_FONT}`;
+          ctx.shadowColor = `hsla(${d.hue}, 100%, 65%, ${d.life})`;
+          ctx.shadowBlur = 14;
+          ctx.fillStyle = `hsla(${d.hue}, 100%, 94%, ${d.life})`;
+          ctx.fillText(d.kanji, 0, 0);
+          ctx.restore();
+        }
+        ctx.restore();
+      }
+
+      // 白閃光（複数の発光イベントを合成）
+      function drawSeqFlashes(elapsed) {
+        let a = 0;
+        for (const f of seqFx.flashes) {
+          const k = (elapsed - f.t0) / f.dur;
+          if (k >= 0 && k < 1) a = Math.max(a, f.peak * Math.pow(1 - k, 2));
+        }
+        if (a <= 0.005) return;
+        ctx.save();
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.fillStyle = `rgba(236, 252, 255, ${a})`;
+        ctx.fillRect(0, 0, width, height);
+        ctx.restore();
+      }
+
+      // 画面振動（キャンバス要素のみを揺らし、カットイン文字には触れない）
+      function applySeqShake(elapsed, base) {
+        let amp = base;
+        for (const s of seqFx.shakes) {
+          const k = (elapsed - s.t0) / s.dur;
+          if (k >= 0 && k < 1) amp += s.amp * Math.pow(1 - k, 2);
+        }
+        if (amp < 0.3) {
+          canvas.style.transform = '';
+          return;
+        }
+        const dx = (Math.random() - 0.5) * 2 * amp;
+        const dy = (Math.random() - 0.5) * 2 * amp;
+        const rot = (Math.random() - 0.5) * amp * 0.0012;
+        canvas.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) rotate(${rot.toFixed(4)}rad) scale(${(1 + amp * 0.003).toFixed(4)})`;
+      }
+
+      function resetSeqFx() {
+        seqFx.streaks = [];
+        seqFx.debris = [];
+        seqFx.flashes = [];
+        seqFx.shakes = [];
+        canvas.style.transform = '';
+      }
+
+      // 中心の球体（事象の地平線）のど真ん中に「竹」（5秒に1回「林」へ分裂顕現）を描画する専用ヘルパー
+      function drawCenterTakeKanji(x, y, sphereRadius, now, surge = 0, alpha = 1, groveIntensity = 0) {
+        if (sphereRadius < 6 || alpha <= 0.01) return;
+
+        // 球体の半径に比例した重厚なフォントサイズ
+        const fontSize = Math.max(12, Math.round(sphereRadius * 1.08));
+        // 長押し（情報過多サージ）時の微細な震え
+        const jitterX = surge > 0.05 ? (Math.random() - 0.5) * 4.5 * surge : 0;
+        const jitterY = surge > 0.05 ? (Math.random() - 0.5) * 4.5 * surge : 0;
+        const pulse = 0.88 + 0.12 * Math.sin(now * 0.005);
+
+        ctx.save();
+        ctx.translate(x + jitterX, y + jitterY);
+        ctx.font = `700 ${fontSize}px "Yu Mincho", "Hiragino Mincho ProN", "MS PMincho", "Noto Serif JP", serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        // 1) 外発光のシアン／蒼翠オーラ（加色合成）
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.shadowColor = groveIntensity > 0.15
+          ? `rgba(52, 211, 153, ${(0.9 + surge * 0.1) * alpha * pulse})`
+          : `rgba(0, 240, 255, ${(0.88 + surge * 0.12) * alpha * pulse})`;
+        ctx.shadowBlur = Math.max(14, sphereRadius * (0.48 + surge * 0.35 + groveIntensity * 0.32));
+        ctx.fillStyle = groveIntensity > 0.15
+          ? `rgba(52, 211, 153, ${0.46 * alpha})`
+          : `rgba(56, 189, 248, ${0.42 * alpha})`;
+        ctx.fillText(groveIntensity > 0.45 ? '林' : '竹', 0, fontSize * 0.04);
+
+        // 5秒に1回の「竹 → 林」分裂ホログラム（左右に「竹」が連なって林を形成）
+        if (groveIntensity > 0.02) {
+          const splitOffset = sphereRadius * (0.38 + groveIntensity * 0.34);
+          const sideFontSize = Math.max(10, Math.round(fontSize * 0.64));
+          ctx.font = `700 ${sideFontSize}px "Yu Mincho", "Hiragino Mincho ProN", "MS PMincho", "Noto Serif JP", serif`;
+
+          [-1, 1].forEach((dir) => {
+            ctx.fillStyle = `rgba(110, 231, 183, ${0.72 * groveIntensity * alpha})`;
+            ctx.fillText('竹', dir * splitOffset, fontSize * 0.04);
+            ctx.fillStyle = `rgba(56, 189, 248, ${0.42 * groveIntensity * alpha})`;
+            ctx.fillText('竹', dir * splitOffset * 1.48, fontSize * 0.04);
+          });
+
+          ctx.font = `700 ${fontSize}px "Yu Mincho", "Hiragino Mincho ProN", "MS PMincho", "Noto Serif JP", serif`;
+        }
+
+        // 2) 長押しサージ時のRGB色収差分離レイヤー
+        const mainChar = groveIntensity > 0.42 ? '林' : '竹';
+        if (surge > 0.06) {
+          const shift = Math.max(2, sphereRadius * 0.065) * surge;
+          ctx.fillStyle = `rgba(0, 240, 255, ${0.72 * surge * alpha})`;
+          ctx.fillText(mainChar, -shift, fontSize * 0.04);
+          ctx.fillStyle = `rgba(255, 55, 140, ${0.64 * surge * alpha})`;
+          ctx.fillText(mainChar, shift, fontSize * 0.04);
+        }
+
+        // 3) 白銀(#f4fbff)からエレクトリック・シアン／蒼翠への立体グラデーション本体
+        ctx.globalCompositeOperation = 'source-over';
+        const textGrad = ctx.createLinearGradient(0, -fontSize * 0.52, 0, fontSize * 0.52);
+        textGrad.addColorStop(0, '#ffffff');
+        textGrad.addColorStop(0.32, '#f4fbff');
+        textGrad.addColorStop(0.72, groveIntensity > 0.25 ? '#6ee7b7' : '#7dd3fc');
+        textGrad.addColorStop(1, groveIntensity > 0.25 ? '#10b981' : '#38bdf8');
+
+        ctx.globalAlpha = alpha;
+        ctx.shadowColor = groveIntensity > 0.25
+          ? `rgba(167, 243, 208, ${0.95 * pulse})`
+          : `rgba(224, 248, 255, ${0.95 * pulse})`;
+        ctx.shadowBlur = Math.max(8, sphereRadius * 0.24);
+        ctx.fillStyle = textGrad;
+        ctx.fillText(mainChar, 0, fontSize * 0.04);
+
+        // 4) 内発光を強調するシャープな輪郭ハイライト
+        ctx.strokeStyle = `rgba(244, 251, 255, ${(0.55 + surge * 0.35) * alpha})`;
+        ctx.lineWidth = Math.max(0.8, fontSize * 0.018);
+        ctx.strokeText(mainChar, 0, fontSize * 0.04);
+
+        ctx.restore();
+      }
+
+      // 5秒に1回、空間全体に蒼翠の光と漢字の「竹林」が立ち昇る演出
+      function updateAndDrawBambooGrove(cx, cy, now, dt, intensity) {
+        if (intensity <= 0.005) return;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+
+        // 空間全体を包む蒼翠（エメラルド・ジェイド）の竹林オーラ
+        const groveAura = ctx.createRadialGradient(cx, cy, 10, cx, cy, Math.max(width, height) * 0.85);
+        groveAura.addColorStop(0, `rgba(16, 185, 129, ${0.14 * intensity})`);
+        groveAura.addColorStop(0.5, `rgba(6, 182, 212, ${0.1 * intensity})`);
+        groveAura.addColorStop(1, 'rgba(2, 4, 14, 0)');
+        ctx.fillStyle = groveAura;
+        ctx.fillRect(0, 0, width, height);
+
+        // 1) 立ち昇る光の竹幹と竹の節
+        const lensShiftX = (cx - width * 0.5) * 0.45;
+        for (const stalk of bambooGrove.stalks) {
+          const parallax = 0.4 + stalk.depth * 0.8;
+          const baseX = width * 0.5 + stalk.xRatio * (width * 0.52) + lensShiftX * parallax;
+          const swayTop = Math.sin(now * 0.001 * stalk.swaySpeed + stalk.swayPhase) * (14 + stalk.depth * 18);
+
+          // 下から天へと一気に伸び上がる高さアニメーション
+          const growProgress = Math.min(1, intensity * 1.45);
+          const stalkHeight = height * (0.78 + stalk.depth * 0.32) * growProgress;
+          const bottomY = height + 20;
+          const topY = bottomY - stalkHeight;
+          const w = stalk.baseWidth * (0.75 + intensity * 0.35);
+          const alpha = (0.22 + stalk.depth * 0.45) * intensity;
+
+          // 竹の幹グラデーション（左右に円柱状の立体ハイライト）
+          const stemGrad = ctx.createLinearGradient(baseX - w, 0, baseX + w, 0);
+          stemGrad.addColorStop(0, `hsla(${stalk.hue}, 90%, 45%, 0)`);
+          stemGrad.addColorStop(0.28, `hsla(${stalk.hue}, 95%, 64%, ${alpha * 0.85})`);
+          stemGrad.addColorStop(0.52, `hsla(${stalk.hue - 8}, 100%, 88%, ${alpha})`);
+          stemGrad.addColorStop(0.78, `hsla(${stalk.hue + 10}, 90%, 58%, ${alpha * 0.75})`);
+          stemGrad.addColorStop(1, `hsla(${stalk.hue}, 90%, 45%, 0)`);
+
+          ctx.strokeStyle = stemGrad;
+          ctx.lineWidth = w * 1.8;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(baseX, bottomY);
+          ctx.quadraticCurveTo(baseX + swayTop * 0.35, bottomY - stalkHeight * 0.5, baseX + swayTop, topY);
+          ctx.stroke();
+
+          // 等間隔の「竹の節（ノードリング）」と幹に刻まれた「竹」「林」の文字
+          const nodeCount = Math.floor(stalkHeight / stalk.nodeSpacing);
+          for (let n = 1; n <= nodeCount; n++) {
+            const t = (n * stalk.nodeSpacing - stalk.nodeOffset * 0.3) / stalkHeight;
+            if (t <= 0.04 || t >= 0.96) continue;
+
+            // 二次ベジェ曲線上の座標補間
+            const invT = 1 - t;
+            const ctrlX = baseX + swayTop * 0.35;
+            const ctrlY = bottomY - stalkHeight * 0.5;
+            const nx = invT * invT * baseX + 2 * invT * t * ctrlX + t * t * (baseX + swayTop);
+            const ny = invT * invT * bottomY + 2 * invT * t * ctrlY + t * t * topY;
+
+            // 節の光リング
+            ctx.strokeStyle = `hsla(${stalk.hue - 10}, 100%, 88%, ${alpha * 1.25})`;
+            ctx.lineWidth = Math.max(1.2, w * 0.28);
+            ctx.beginPath();
+            ctx.moveTo(nx - w * 1.15, ny - 1.5);
+            ctx.lineTo(nx + w * 1.15, ny + 1.5);
+            ctx.stroke();
+
+            // 節の合間に浮かぶ「竹」「林」の呪印
+            if (stalk.hasKanjiMark && n % 2 === 1) {
+              const markSize = Math.max(13, Math.round(13 + stalk.depth * 13));
+              ctx.font = `700 ${markSize}px "Yu Mincho", "Hiragino Mincho ProN", "MS PMincho", "Noto Serif JP", serif`;
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.fillStyle = `hsla(${stalk.hue - 6}, 100%, 90%, ${alpha * 1.1})`;
+              ctx.fillText(stalk.kanjiType, nx, ny - stalk.nodeSpacing * 0.48);
+            }
+          }
+        }
+
+        // 2) 竹林から舞い散る笹の葉パーティクル
+        for (const leaf of bambooGrove.leaves) {
+          leaf.x += (leaf.vx * dt) / Math.max(1, width);
+          leaf.y += (leaf.vy * dt) / Math.max(1, height);
+          leaf.angle += leaf.spin * dt;
+          if (leaf.y > 1.05) {
+            leaf.y = -0.05;
+            leaf.x = Math.random();
+          }
+          if (leaf.x < -0.05) leaf.x = 1.05;
+          if (leaf.x > 1.05) leaf.x = -0.05;
+
+          const lx = leaf.x * width;
+          const ly = leaf.y * height;
+          ctx.save();
+          ctx.translate(lx, ly);
+          ctx.rotate(leaf.angle);
+          ctx.fillStyle = `hsla(${leaf.hue}, 95%, 76%, ${0.65 * intensity})`;
+          ctx.beginPath();
+          ctx.moveTo(-leaf.size, 0);
+          ctx.quadraticCurveTo(0, -leaf.size * 0.34, leaf.size, 0);
+          ctx.quadraticCurveTo(0, leaf.size * 0.34, -leaf.size, 0);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        ctx.restore();
+      }
+
+      // ========================================================================
+      // 1. 発動待機状態（漆黒空間に漂う蒼の呪力粒子）
+      // ========================================================================
+      function renderStandby(now, dt) {
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.fillStyle = '#020308';
+        ctx.fillRect(0, 0, width, height);
+
+        const cx = width * 0.5;
+        const cy = height * 0.5;
+        const glowGrad = ctx.createRadialGradient(cx, cy, 10, cx, cy, Math.min(width, height) * 0.45);
+        glowGrad.addColorStop(0, 'rgba(0, 240, 255, 0.09)');
+        glowGrad.addColorStop(0.55, 'rgba(59, 130, 246, 0.04)');
+        glowGrad.addColorStop(1, 'rgba(2, 3, 8, 0)');
+        ctx.fillStyle = glowGrad;
+        ctx.fillRect(0, 0, width, height);
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (const p of standbyParticles) {
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          if (p.y < -10) {
+            p.y = height + 10;
+            p.x = Math.random() * width;
+          }
+          if (p.x < -10) p.x = width + 10;
+          if (p.x > width + 10) p.x = -10;
+
+          const alpha = 0.25 + 0.45 * (0.5 + 0.5 * Math.sin(now * 0.0025 + p.phase));
+          ctx.fillStyle = `hsla(${p.hue}, 95%, 72%, ${alpha})`;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // ========================================================================
+      // 2. 通常シークエンス（Step1: 六眼の閃光 → Step2: 黒球膨張＆反転 → Step3: 無量空処開眼）
+      // ========================================================================
+      function renderSequence(now, dt) {
+        const elapsed = (now - stateStartTime) / 1000;
+        const cx = width * 0.5;
+        const cy = height * 0.5;
+        const diag = Math.hypot(width, height);
+
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.fillStyle = '#020308';
+        ctx.fillRect(0, 0, width, height);
+
+        // Step 0: 呪力チャージ（集中線＋流入する光条＋収縮する呪印陣）
+        const minDim = Math.min(width, height);
+        if (elapsed < 0.9) {
+          if (!seqFlags.chargePlayed) {
+            seqFlags.chargePlayed = true;
+            audio.playChargeRiser();
+          }
+          const chargeT = Math.min(1, elapsed / 0.72);
+          const chargeFade = elapsed > 0.72 ? Math.max(0, 1 - (elapsed - 0.72) / 0.18) : 1;
+          if (elapsed < 0.7) spawnInflowStreaks(Math.round(2 + chargeT * 7));
+          drawSigilCircle(cx, cy, minDim * (0.46 - chargeT * 0.24), chargeT * chargeFade, now, chargeT);
+          drawSpeedLines(cx, cy, Math.pow(chargeT, 1.4) * chargeFade);
+        }
+        updateAndDrawInflowStreaks(cx, cy, dt);
+
+        // Step 1: 六眼の閃光
+        if (elapsed < 0.95) {
+          if (!seqFlags.sixEyesPlayed) {
+            seqFlags.sixEyesPlayed = true;
+            audio.playSixEyesFlare();
+          }
+          const t = Math.min(1, elapsed / 0.35);
+          const fade = elapsed > 0.65 ? Math.max(0, 1 - (elapsed - 0.65) / 0.3) : 1;
+          drawSixEyesFlare(cx, cy, t * fade);
+        }
+
+        // Step 2: 黒球膨張＋色反転フラッシュ＋カットイン「領域展開」
+        if (elapsed >= 0.72) {
+          if (!seqFlags.blackSpherePlayed) {
+            seqFlags.blackSpherePlayed = true;
+            audio.playDomainExpansionBoom(false);
+            spawnShockwave('rgba(0, 240, 255, 0.95)', 1.65, 6);
+            spawnShockwave('rgba(79, 70, 229, 0.85)', 1.25, 3);
+            // 追加の炸裂：多重衝撃波・漢字破片・白閃光・強振動
+            audio.playNoiseBurst(1.1, 0.55);
+            vibrate([60, 30, 120, 40, 200]);
+            spawnShockwave('rgba(255, 255, 255, 1)', 2.2, 9);
+            spawnShockwave('rgba(0, 240, 255, 0.9)', 0.9, 5);
+            spawnShockwave('rgba(244, 63, 94, 0.6)', 1.45, 2);
+            spawnKanjiDebris(cx, cy, IS_TOUCH ? 45 : 90, 1);
+            seqFx.flashes.push({ t0: elapsed, dur: 0.22, peak: 0.95 });
+            seqFx.shakes.push({ t0: elapsed, dur: 0.9, amp: 26 });
+          }
+
+          if (!seqFlags.domainCutinDone && elapsed >= 0.78) {
+            seqFlags.domainCutinDone = true;
+            triggerCutinElement(cutinDomain, 560, 320);
+          }
+
+          // 色反転ストロボ（炸裂直後・既存の反転・無量空処開眼時）
+          const strobe = (elapsed >= 0.735 && elapsed <= 0.765)
+            || (elapsed >= 0.82 && elapsed <= 0.96)
+            || (elapsed >= 1.56 && elapsed <= 1.6);
+          invertOverlay.style.opacity = strobe ? '0.92' : '0';
+
+          const sphereT = Math.min(1, (elapsed - 0.72) / 0.55);
+          const easeOut = 1 - Math.pow(1 - sphereT, 3);
+          const sphereR = diag * 0.72 * easeOut;
+
+          // 黒球の背後から放射される光芒
+          const burstK = Math.max(0, 1 - (elapsed - 0.72) / 0.9);
+          drawBurstRays(cx, cy, burstK, now, sphereR);
+
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          const ringGrad = ctx.createRadialGradient(cx, cy, Math.max(0, sphereR - 28), cx, cy, sphereR + 36);
+          ringGrad.addColorStop(0, 'rgba(0, 240, 255, 0)');
+          ringGrad.addColorStop(0.45, 'rgba(186, 242, 255, 0.94)');
+          ringGrad.addColorStop(0.65, 'rgba(79, 70, 229, 0.6)');
+          ringGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          ctx.fillStyle = ringGrad;
+          ctx.beginPath();
+          ctx.arc(cx, cy, sphereR + 36, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+
+          ctx.globalCompositeOperation = 'source-over';
+          ctx.fillStyle = '#010206';
+          ctx.beginPath();
+          ctx.arc(cx, cy, sphereR, 0, Math.PI * 2);
+          ctx.fill();
+
+          // 黒球の縁を走る稲妻
+          if (sphereR < diag * 0.62 && elapsed < 1.6) {
+            drawRimLightning(cx, cy, sphereR, Math.min(1, burstK * 1.4));
+          }
+
+          // 膨張する黒球の中央にも「竹」の文字を浮かび上がらせる（無量空処への移行時は徐々にバトンタッチ）
+          const seqTakeAlpha = elapsed < 1.55
+            ? Math.min(1, (elapsed - 0.74) / 0.16)
+            : Math.max(0, 1 - (elapsed - 1.55) / 0.45);
+          drawCenterTakeKanji(cx, cy, sphereR * 0.48, now, 0.35, seqTakeAlpha);
+        }
+
+        // Step 3: 「無量空処」カットイン＆無限空間への開眼
+        if (elapsed >= 1.55) {
+          if (!seqFlags.voidCutinDone) {
+            seqFlags.voidCutinDone = true;
+            triggerCutinElement(cutinVoid, 640, 420);
+            spawnShockwave('rgba(255, 255, 255, 0.95)', 1.9, 5);
+            // 開眼時の二次炸裂
+            spawnShockwave('rgba(0, 240, 255, 0.9)', 1.3, 4);
+            spawnKanjiDebris(cx, cy, IS_TOUCH ? 30 : 60, 1.3);
+            seqFx.flashes.push({ t0: elapsed, dur: 0.3, peak: 0.85 });
+            seqFx.shakes.push({ t0: elapsed, dur: 0.6, amp: 16 });
+            audio.playNoiseBurst(0.7, 0.35);
+            vibrate([40, 30, 90]);
+          }
+
+          const bloomT = Math.min(1, (elapsed - 1.55) / 0.85);
+          renderUnlimitedVoidSpace(now, dt, bloomT);
+        }
+
+        updateAndDrawKanjiDebris(dt);
+        updateAndDrawShockwaves(cx, cy, dt);
+        drawSeqFlashes(elapsed);
+        applySeqShake(elapsed, elapsed < 0.72 ? Math.pow(elapsed / 0.72, 2) * 7 : 0);
+
+        if (elapsed >= 2.45) {
+          resetSeqFx();
+          currentState = STATE.VOID_ACTIVE;
+          stateStartTime = now;
+          bambooGrove.nextTriggerAt = now + bambooGrove.interval * 1000;
+          invertOverlay.style.opacity = '0';
+          audio.startVoidAmbient();
+          if (!hudHidden) {
+            controlBar.classList.add('visible');
+          }
+        }
+      }
+
+      // ========================================================================
+      // 2B. 0.2秒の領域展開（超高速圧縮フラッシュ＆一瞬で無数の「けん」が流れ込み0.2秒で解除される残像演出）
+      // ========================================================================
+      function render02SecondFlash(now, dt) {
+        const elapsed = (now - stateStartTime) / 1000;
+        const cx = width * 0.5;
+        const cy = height * 0.5;
+
+        if (!seqFlags.sixEyesPlayed) {
+          seqFlags.sixEyesPlayed = true;
+          audio.playSixEyesFlare();
+          audio.playDomainExpansionBoom(true);
+          spawnShockwave('rgba(255, 255, 255, 1)', 2.8, 8);
+          triggerCutinElement(cutinVoid, 260, 450);
+        }
+
+        if (elapsed < 0.06) {
+          ctx.fillStyle = '#010206';
+          ctx.fillRect(0, 0, width, height);
+          drawSixEyesFlare(cx, cy, 1.45);
+          invertOverlay.style.opacity = '0';
+        } else if (elapsed < 0.11) {
+          invertOverlay.style.opacity = '1';
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, width, height);
+        } else if (elapsed < 0.21) {
+          invertOverlay.style.opacity = '0';
+          renderUnlimitedVoidSpace(now, dt * 2.5, 1.45);
+        } else {
+          invertOverlay.style.opacity = '0';
+          const releaseProgress = Math.min(1, (elapsed - 0.21) / 0.45);
+          renderUnlimitedVoidSpace(now, dt, 1.25 - releaseProgress * 0.25);
+
+          if (releaseProgress < 0.5) {
+            const flashAlpha = (1 - releaseProgress * 2) * 0.9;
+            ctx.fillStyle = `rgba(225, 248, 255, ${Math.max(0, flashAlpha)})`;
+            ctx.fillRect(0, 0, width, height);
+          }
+
+          if (elapsed >= 0.68) {
+            currentState = STATE.VOID_ACTIVE;
+            stateStartTime = now;
+            bambooGrove.nextTriggerAt = now + bambooGrove.interval * 1000;
+            audio.startVoidAmbient();
+            if (!hudHidden) {
+              controlBar.classList.add('visible');
+            }
+          }
+        }
+
+        updateAndDrawShockwaves(cx, cy, dt);
+      }
+
+      // ========================================================================
+      // 3. 無量空処メイン空間（すべて「けん」の漢字による情報奔流＋中心球体「竹」＋5秒ごとの「竹林」顕現）
+      // ========================================================================
+      function renderUnlimitedVoidSpace(now, dt, openingScale = 1) {
+        // 5秒に1回の「竹 → 林（竹林）」自動トリガー＆エンベロープ計算
+        if (currentState === STATE.VOID_ACTIVE) {
+          if (now >= bambooGrove.nextTriggerAt) {
+            bambooGrove.activeStartAt = now;
+            bambooGrove.nextTriggerAt = now + bambooGrove.interval * 1000;
+            audio.playBambooGroveChime();
+            spawnShockwave('rgba(52, 211, 153, 0.85)', 1.45, 4);
+          }
+
+          const groveElapsed = (now - bambooGrove.activeStartAt) / 1000;
+          if (groveElapsed >= 0 && groveElapsed <= bambooGrove.duration) {
+            const p = groveElapsed / bambooGrove.duration;
+            // 急速に立ち上がり、中盤で竹林を維持し、終盤で再び「竹」へ収束
+            if (p < 0.2) {
+              bambooGrove.intensity = p / 0.2;
+            } else if (p < 0.72) {
+              bambooGrove.intensity = 1;
+            } else {
+              bambooGrove.intensity = Math.max(0, 1 - (p - 0.72) / 0.28);
+            }
+          } else {
+            bambooGrove.intensity = 0;
+          }
+        } else {
+          bambooGrove.intensity = 0;
+        }
+
+        // ポインター追従のスムージング（重力レンズ効果）
+        pointer.x += (pointer.targetX - pointer.x) * Math.min(1, dt * 6);
+        pointer.y += (pointer.targetY - pointer.y) * Math.min(1, dt * 6);
+
+        // 長押し（情報過多サージ）の補間＆音響同期
+        const targetSurge = pointer.isPressed ? 1 : 0;
+        pointer.surge += (targetSurge - pointer.surge) * Math.min(1, dt * 5.5);
+        audio.updateSurgeModulation(pointer.surge);
+
+        // 重力レンズによる中心特異点のシフト
+        const lensOffsetX = (pointer.x - 0.5) * width * 0.24;
+        const lensOffsetY = (pointer.y - 0.5) * height * 0.24;
+        const cx = width * 0.5 + lensOffsetX;
+        const cy = height * 0.5 + lensOffsetY;
+        const minDim = Math.min(width, height);
+        const maxDim = Math.max(width, height);
+
+        // 背景：深宇宙の残像トレイル
+        ctx.globalCompositeOperation = 'source-over';
+        const trailAlpha = 0.38 - pointer.surge * 0.14;
+        ctx.fillStyle = `rgba(2, 4, 14, ${trailAlpha})`;
+        ctx.fillRect(0, 0, width, height);
+
+        // 宇宙背景の深い藍・紫ネビュラグラデーション
+        const nebulaGrad = ctx.createRadialGradient(cx, cy, minDim * 0.04, cx, cy, maxDim * 0.85);
+        nebulaGrad.addColorStop(0, 'rgba(0, 240, 255, 0.18)');
+        nebulaGrad.addColorStop(0.35, 'rgba(59, 130, 246, 0.2)');
+        nebulaGrad.addColorStop(0.68, 'rgba(79, 70, 229, 0.16)');
+        nebulaGrad.addColorStop(1, 'rgba(2, 3, 10, 0)');
+        ctx.fillStyle = nebulaGrad;
+        ctx.fillRect(0, 0, width, height);
+
+        // 5秒に1回顕現する蒼翠の光の竹林（背景〜中景レイヤー）
+        updateAndDrawBambooGrove(cx, cy, now, dt, bambooGrove.intensity);
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+
+        // 1) 放射状の星雲光線（ネビュラ・レイ）
+        const rayRadius = maxDim * 0.95 * Math.min(1.15, openingScale);
+        for (const ray of nebulaRays) {
+          ray.angle += ray.speed * dt * (1 + pointer.surge * 1.6);
+          const pulse = 0.65 + 0.35 * Math.sin(now * 0.002 + ray.phase);
+          const a1 = ray.angle - ray.width * 0.5;
+          const a2 = ray.angle + ray.width * 0.5;
+
+          const rGrad = ctx.createRadialGradient(cx, cy, minDim * 0.05, cx, cy, rayRadius);
+          rGrad.addColorStop(0, `hsla(${ray.hue}, 95%, 78%, ${ray.alpha * pulse * 1.3})`);
+          rGrad.addColorStop(0.45, `hsla(${ray.hue + 15}, 85%, 55%, ${ray.alpha * pulse * 0.6})`);
+          rGrad.addColorStop(1, `hsla(${ray.hue + 30}, 80%, 30%, 0)`);
+
+          ctx.fillStyle = rGrad;
+          ctx.beginPath();
+          ctx.moveTo(cx, cy);
+          ctx.arc(cx, cy, rayRadius, a1, a2);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        // 2) 降着円盤・軌道上を旋回・明滅する「けん」漢字オービット
+        const orbitScale = Math.min(1.15, openingScale);
+        for (const orb of kenOrbitParticles) {
+          orb.angle += orb.angularSpeed * dt * (1 + pointer.surge * 2.2);
+          orb.morphTimer -= dt * (1 + pointer.surge * 2);
+          if (orb.morphTimer <= 0) {
+            orb.kanji = getRandomKenKanji();
+            orb.morphTimer = 0.8 + Math.random() * 2.5;
+          }
+
+          const blink = 0.42 + 0.58 * (0.5 + 0.5 * Math.sin(now * 0.001 * orb.blinkSpeed + orb.blinkPhase));
+          const rx = orb.orbitRadius * minDim * orbitScale;
+          const ry = rx * orb.tilt;
+
+          const localX = Math.cos(orb.angle) * rx;
+          const localY = Math.sin(orb.angle) * ry;
+          const tiltRot = (pointer.x - 0.5) * 0.55;
+          const ox = cx + localX * Math.cos(tiltRot) - localY * Math.sin(tiltRot);
+          const oy = cy + localX * Math.sin(tiltRot) + localY * Math.cos(tiltRot);
+
+          const fontSize = Math.round(Math.max(16, orb.baseSize * (1 + pointer.surge * 0.25)));
+          ctx.save();
+          ctx.translate(ox, oy);
+          ctx.font = `700 ${fontSize}px "Yu Mincho", "Hiragino Mincho ProN", "MS PMincho", "Noto Serif JP", serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+
+          ctx.shadowColor = `hsla(${orb.hue}, 100%, 68%, ${blink * 0.92})`;
+          ctx.shadowBlur = 12 + pointer.surge * 10;
+
+          if (pointer.surge > 0.12) {
+            ctx.fillStyle = `rgba(0, 240, 255, ${blink * 0.55 * pointer.surge})`;
+            ctx.fillText(orb.kanji, -3 * pointer.surge, 0);
+            ctx.fillStyle = `rgba(255, 65, 150, ${blink * 0.48 * pointer.surge})`;
+            ctx.fillText(orb.kanji, 3 * pointer.surge, 0);
+          }
+
+          ctx.fillStyle = `hsla(${orb.hue}, 95%, 94%, ${blink * 0.92})`;
+          ctx.fillText(orb.kanji, 0, 0);
+          ctx.restore();
+        }
+
+        // 3) 特異点の奥から画面手前へと3D遠近感をもって押し寄せる無数の「けん」漢字ストリーム
+        const speedMultiplier = (1 + pointer.surge * 2.8) * Math.max(0.45, openingScale);
+        const fov = minDim * 0.54;
+
+        for (let i = 0; i < kenStreamParticles.length; i++) {
+          const p = kenStreamParticles[i];
+          p.z -= p.speed * dt * 0.64 * speedMultiplier;
+          p.angle += p.swirlSpeed * dt * (1 + pointer.surge * 1.4);
+          p.rot += p.rotSpeed * dt;
+
+          // 情報が次々と書き換わるように別の「けん」漢字へ遷移
+          p.morphCooldown -= dt * (1 + pointer.surge * 2.5);
+          if (p.morphCooldown <= 0) {
+            p.kanji = getRandomKenKanji();
+            p.morphCooldown = 0.45 + Math.random() * 1.6;
+          }
+
+          if (p.z <= 0.02) {
+            kenStreamParticles[i] = createKenStreamParticle(false);
+            continue;
+          }
+
+          // 重力レンズによる軌道の湾曲
+          const bendAngle = p.angle + Math.sin(p.z * Math.PI) * ((pointer.x - 0.5) * 0.42);
+          const scale = fov / (p.z * fov + 22);
+
+          const dist = p.radius * minDim * 0.44;
+          const sx = cx + Math.cos(bendAngle) * dist * scale;
+          const sy = cy + Math.sin(bendAngle) * dist * scale;
+
+          if (sx < -150 || sx > width + 150 || sy < -150 || sy > height + 150) {
+            kenStreamParticles[i] = createKenStreamParticle(false);
+            continue;
+          }
+
+          const depthAlpha = Math.sin(Math.min(1, (1 - p.z) * 1.15) * Math.PI);
+          const alpha = Math.max(0, Math.min(1, depthAlpha * (0.84 + pointer.surge * 0.16)));
+          // 画数の多い旧字体も潰れずに読めるよう 16px〜68px の範囲でスケーリング
+          const fontSize = Math.min(68, Math.max(16, Math.round(scale * 16.5 * p.size)));
+
+          ctx.save();
+          ctx.translate(sx, sy);
+          ctx.rotate(p.rot);
+          ctx.font = `700 ${fontSize}px "Yu Mincho", "Hiragino Mincho ProN", "MS PMincho", "Noto Serif JP", serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+
+          ctx.shadowColor = `hsla(${p.hue}, 100%, 66%, ${alpha * 0.88})`;
+          ctx.shadowBlur = Math.min(24, fontSize * 0.5);
+
+          // サージ（長押し）時のRGB色収差分離
+          if (pointer.surge > 0.08) {
+            const shift = (2.5 + fontSize * 0.08) * pointer.surge;
+            ctx.fillStyle = `rgba(0, 240, 255, ${alpha * 0.62 * pointer.surge})`;
+            ctx.fillText(p.kanji, -shift, 0);
+            ctx.fillStyle = `rgba(255, 60, 145, ${alpha * 0.55 * pointer.surge})`;
+            ctx.fillText(p.kanji, shift, 0);
+          }
+
+          ctx.fillStyle = `hsla(${p.hue}, 96%, 95%, ${alpha * 0.96})`;
+          ctx.fillText(p.kanji, 0, 0);
+          ctx.restore();
+        }
+
+        // 4) 中心特異点（深い黒の事象の地平線＋蒼白く輝く降着円盤・重力レンズ歪み）
+        const coreR = minDim * (0.095 + pointer.surge * 0.024) * Math.min(1.15, openingScale);
+        const pulse = 1 + Math.sin(now * 0.004) * 0.04;
+
+        for (let ring = 0; ring < 5; ring++) {
+          const rRadius = coreR * (1.28 + ring * 0.34) * pulse;
+          const rotAngle = now * (0.0008 + ring * 0.00028) * (ring % 2 === 0 ? 1 : -1) * (1 + pointer.surge);
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.rotate(rotAngle);
+          ctx.scale(1, 0.76 + Math.sin(now * 0.0015 + ring) * 0.14);
+
+          ctx.strokeStyle = ring % 2 === 0
+            ? `rgba(0, 240, 255, ${0.46 - ring * 0.06})`
+            : `rgba(79, 70, 229, ${0.42 - ring * 0.05})`;
+          ctx.lineWidth = 2.3 - ring * 0.25;
+          ctx.beginPath();
+          ctx.arc(0, 0, rRadius, 0, Math.PI * 1.45);
+          ctx.stroke();
+
+          ctx.strokeStyle = `rgba(235, 252, 255, ${0.4 - ring * 0.05})`;
+          ctx.beginPath();
+          ctx.arc(0, 0, rRadius * 0.96, Math.PI * 1.1, Math.PI * 1.9);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        const haloGrad = ctx.createRadialGradient(cx, cy, coreR * 0.55, cx, cy, coreR * 3.2);
+        haloGrad.addColorStop(0, 'rgba(235, 252, 255, 0.98)');
+        haloGrad.addColorStop(0.22, 'rgba(0, 240, 255, 0.78)');
+        haloGrad.addColorStop(0.48, 'rgba(59, 130, 246, 0.38)');
+        haloGrad.addColorStop(0.75, 'rgba(79, 70, 229, 0.18)');
+        haloGrad.addColorStop(1, 'rgba(2, 4, 14, 0)');
+
+        ctx.fillStyle = haloGrad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, coreR * 3.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+
+        // 中心の深い黒の特異点（事象の地平線）
+        ctx.save();
+        ctx.globalCompositeOperation = 'source-over';
+        const horizonR = coreR * 0.88 * pulse;
+        const blackHoleGrad = ctx.createRadialGradient(cx, cy, coreR * 0.1, cx, cy, horizonR);
+        blackHoleGrad.addColorStop(0, '#000104');
+        blackHoleGrad.addColorStop(0.78, '#02040d');
+        blackHoleGrad.addColorStop(0.94, 'rgba(12, 32, 72, 0.92)');
+        blackHoleGrad.addColorStop(1, 'rgba(220, 250, 255, 0.95)');
+
+        ctx.fillStyle = blackHoleGrad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, horizonR, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = 'rgba(224, 250, 255, 0.92)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(cx, cy, horizonR, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+
+        // 漆黒の球体（事象の地平線）のど真ん中に重厚な明朝体で「竹」（5秒に1回「林」へ分裂顕現）を描画
+        drawCenterTakeKanji(cx, cy, horizonR, now, pointer.surge, 1, bambooGrove.intensity);
+      }
+
+      // ========================================================================
+      // 状態遷移＆メインアニメーションループ
+      // ========================================================================
+      function startDomainExpansion(mode = STATE.SEQUENCE) {
+        currentState = mode;
+        stateStartTime = performance.now();
+        resetSeqFx();
+        seqFlags.chargePlayed = false;
+        seqFlags.sixEyesPlayed = false;
+        seqFlags.blackSpherePlayed = false;
+        seqFlags.domainCutinDone = false;
+        seqFlags.voidCutinDone = false;
+        shockwaves = [];
+        bambooGrove.intensity = 0;
+        bambooGrove.activeStartAt = -10;
+        bambooGrove.nextTriggerAt = stateStartTime + 999999;
+
+        standbyUI.classList.add('hidden');
+        controlBar.classList.remove('visible');
+        invertOverlay.style.opacity = '0';
+        audio.stopVoidAmbient();
+
+        if (badgeTimer) {
+          clearTimeout(badgeTimer);
+          badgeTimer = null;
+        }
+        if (mode === STATE.FLASH_02) {
+          flashBadge.style.opacity = '1';
+          badgeTimer = setTimeout(() => {
+            flashBadge.style.opacity = '0';
+          }, 1800);
+        } else {
+          flashBadge.style.opacity = '0';
+        }
+      }
+
+      function setHudHidden(hidden) {
+        hudHidden = hidden;
+        if (hudHidden) {
+          controlBar.classList.add('hud-hidden');
+          btnRestoreHud.classList.add('visible');
+        } else {
+          controlBar.classList.remove('hud-hidden');
+          btnRestoreHud.classList.remove('visible');
+          if (currentState === STATE.VOID_ACTIVE) {
+            controlBar.classList.add('visible');
+          }
+        }
+      }
+
+      function animate(now) {
+        const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameTime) / 1000));
+        lastFrameTime = now;
+
+        if (currentState === STATE.STANDBY) {
+          renderStandby(now, dt);
+        } else if (currentState === STATE.SEQUENCE) {
+          renderSequence(now, dt);
+        } else if (currentState === STATE.FLASH_02) {
+          render02SecondFlash(now, dt);
+        } else {
+          renderUnlimitedVoidSpace(now, dt, 1);
+          updateAndDrawShockwaves(width * 0.5, height * 0.5, dt);
+        }
+
+        requestAnimationFrame(animate);
+      }
+
+      // ========================================================================
+      // イベントリスナー設定
+      // ========================================================================
+      function updatePointerPosition(clientX, clientY) {
+        pointer.targetX = Math.max(0, Math.min(1, clientX / Math.max(1, width)));
+        pointer.targetY = Math.max(0, Math.min(1, clientY / Math.max(1, height)));
+      }
+
+      canvas.addEventListener('pointerdown', (e) => {
+        updatePointerPosition(e.clientX, e.clientY);
+        if (currentState === STATE.VOID_ACTIVE) {
+          pointer.isPressed = true;
+        }
+      });
+
+      window.addEventListener('pointermove', (e) => {
+        updatePointerPosition(e.clientX, e.clientY);
+      });
+
+      window.addEventListener('pointerup', () => {
+        pointer.isPressed = false;
+      });
+
+      window.addEventListener('pointercancel', () => {
+        pointer.isPressed = false;
+      });
+
+      btnActivate.addEventListener('click', () => {
+        enterFullscreen();
+        keepScreenOn();
+        startDomainExpansion(STATE.SEQUENCE);
+      });
+
+      btnReplay.addEventListener('click', () => {
+        enterFullscreen();
+        keepScreenOn();
+        startDomainExpansion(STATE.SEQUENCE);
+      });
+
+      btn02Sec.addEventListener('click', () => {
+        enterFullscreen();
+        keepScreenOn();
+        startDomainExpansion(STATE.FLASH_02);
+      });
+
+      // アプリ復帰時に画面点灯維持と音響を再開
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          lastFrameTime = performance.now();
+          if (currentState !== STATE.STANDBY) keepScreenOn();
+          if (audio.ctx && audio.enabled) {
+            try { audio.ctx.resume(); } catch (e) { /* 無視 */ }
+          }
+        }
+      });
+
+      btnSound.addEventListener('click', () => {
+        audio.toggle();
+      });
+
+      btnHideUI.addEventListener('click', () => {
+        setHudHidden(true);
+      });
+
+      btnRestoreHud.addEventListener('click', () => {
+        setHudHidden(false);
+      });
+
+      window.addEventListener('keydown', (e) => {
+        if (e.code === 'Space') {
+          e.preventDefault();
+          if (currentState === STATE.STANDBY || currentState === STATE.VOID_ACTIVE) {
+            startDomainExpansion(STATE.SEQUENCE);
+          }
+        } else if (e.key === 'h' || e.key === 'H') {
+          if (currentState !== STATE.STANDBY) {
+            setHudHidden(!hudHidden);
+          }
+        }
+      });
+
+      window.addEventListener('resize', () => {
+        resizeCanvas();
+      });
+
+      // window.onload で初期化＆描画ループ開始
+      window.onload = function () {
+        resizeCanvas();
+        initParticles();
+        lastFrameTime = performance.now();
+        requestAnimationFrame(animate);
+
+        // 明朝体（Android には游明朝が無いため Noto Serif JP）をキャンバス用に先読み
+        try {
+          if (document.fonts && document.fonts.load) {
+            document.fonts.load('700 32px "Noto Serif JP"', '竹林無量空処領域展開剣拳賢健研').catch(() => {});
+          }
+        } catch (e) {
+          // 無視
+        }
+
+        // オフライン動作とホーム画面インストール用のサービスワーカー
+        if ('serviceWorker' in navigator && location.protocol === 'https:') {
+          navigator.serviceWorker.register('sw.js').catch(() => {});
+        }
+      };
+    })();
+  </script>
+</body>
+</html>
