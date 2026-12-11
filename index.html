@@ -2078,9 +2078,10 @@
             .then((reg) => reg.update())
             .catch(() => {});
           // 新しい版が有効になったら、待機画面のときだけ自動で読み直す
+          const hadController = !!navigator.serviceWorker.controller;
           let reloaded = false;
           navigator.serviceWorker.addEventListener('controllerchange', () => {
-            if (reloaded || currentState !== STATE.STANDBY) return;
+            if (!hadController || reloaded || currentState !== STATE.STANDBY) return;
             reloaded = true;
             location.reload();
           });
